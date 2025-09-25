@@ -1,45 +1,80 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from './ui/card';
 import { Button } from './ui/button';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from './ui/tabs';
 import { Badge } from './ui/badge';
 import { Alert, AlertDescription } from './ui/alert';
-import { 
-  Users, 
-  Settings, 
-  Download, 
-  LogOut, 
-  Database, 
-  FileText, 
-  AlertTriangle,
-  UserPlus,
-  Trash2,
-  Eye,
-  Calendar,
-  BarChart3
-} from 'lucide-react';
+import { Users, Settings, Download, LogOut, Database, FileText, AlertTriangle, UserPlus, Eye, BarChart3 } from 'lucide-react';
 import { StudentManagement } from './StudentManagement';
 import { SystemLogs } from './SystemLogs';
 import { AttendanceReport } from './AttendanceReport';
 
 export function AdminDashboard({ user, onLogout }) {
   const [activeTab, setActiveTab] = useState('overview');
+  const [stats, setStats] = useState({
+    totalStudents: 0,
+    attendanceRecords: 0,
+    lastBackup: '',
+    systemHealth: 'Unknown'
+  });
 
-  const handleBackupDatabase = () => {
-    const timestamp = new Date().toISOString().replace(/[:.]/g, '-');
-    alert(`Database backup "attendance_backup_${timestamp}.sql" would be created.`);
+  // Fetch dashboard stats
+  useEffect(() => {
+    const fetchStats = async () => {
+      try {
+        const res = await fetch('http://127.0.0.1:5000/admin-stats');
+        const data = await res.json();
+        setStats({
+          totalStudents: data.totalStudents,
+          attendanceRecords: data.attendanceRecords,
+          lastBackup: data.lastBackup,
+          systemHealth: data.systemHealth
+        });
+      } catch (err) {
+        console.error('Failed to fetch stats:', err);
+      }
+    };
+    fetchStats();
+  }, []);
+
+  // Backup database
+  const handleBackupDatabase = async () => {
+    try {
+      const res = await fetch('http://127.0.0.1:5000/backup-database', {
+        method: 'POST',
+        headers: { Role: 'admin' }
+      });
+      const data = await res.json();
+      alert(`Database backup created: ${data.filename}`);
+      setStats(prev => ({ ...prev, lastBackup: data.date }));
+    } catch (err) {
+      console.error(err);
+      alert('Failed to create backup.');
+    }
   };
 
-  const handleExportArchive = () => {
-    const timestamp = new Date().toISOString().split('T')[0];
-    alert(`Excel archive "attendance_archive_${timestamp}.xlsx" would be exported.`);
-  };
+  // Export Excel archive
+  const handleExportArchive = async () => {
+    try {
+      const timestamp = new Date().toISOString().split('T')[0];
+      const filename = `attendance_archive_${timestamp}.xlsx`;
 
-  const stats = {
-    totalStudents: 156,
-    attendanceRecords: 1243,
-    lastBackup: '2024-01-15',
-    systemHealth: 'Good'
+      const res = await fetch('http://127.0.0.1:5000/export-attendance-archive', {
+        headers: { Role: 'admin' }
+      });
+
+      if (!res.ok) throw new Error('Failed to export');
+
+      const blob = await res.blob();
+      const url = window.URL.createObjectURL(blob);
+      const link = document.createElement('a');
+      link.href = url;
+      link.download = filename;
+      link.click();
+    } catch (err) {
+      console.error(err);
+      alert('Failed to export archive.');
+    }
   };
 
   return (
@@ -52,8 +87,7 @@ export function AdminDashboard({ user, onLogout }) {
             <p className="text-muted-foreground">Welcome back, {user.name}</p>
           </div>
           <Button variant="outline" onClick={onLogout}>
-            <LogOut className="w-4 h-4 mr-2" />
-            Logout
+            <LogOut className="w-4 h-4 mr-2" /> Logout
           </Button>
         </div>
       </header>
@@ -81,7 +115,6 @@ export function AdminDashboard({ user, onLogout }) {
                   <p className="text-xs text-muted-foreground">Registered in system</p>
                 </CardContent>
               </Card>
-
               <Card>
                 <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-2">
                   <CardTitle className="text-sm">Attendance Records</CardTitle>
@@ -92,7 +125,6 @@ export function AdminDashboard({ user, onLogout }) {
                   <p className="text-xs text-muted-foreground">Total records processed</p>
                 </CardContent>
               </Card>
-
               <Card>
                 <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-2">
                   <CardTitle className="text-sm">Last Backup</CardTitle>
@@ -103,7 +135,6 @@ export function AdminDashboard({ user, onLogout }) {
                   <p className="text-xs text-muted-foreground">Database backup</p>
                 </CardContent>
               </Card>
-
               <Card>
                 <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-2">
                   <CardTitle className="text-sm">System Health</CardTitle>
@@ -111,7 +142,14 @@ export function AdminDashboard({ user, onLogout }) {
                 </CardHeader>
                 <CardContent>
                   <div className="flex items-center gap-2">
-                    <Badge variant="default" className="bg-green-100 text-green-800">
+                    <Badge
+                      variant="default"
+                      className={
+                        stats.systemHealth === 'Good'
+                          ? 'bg-green-100 text-green-800'
+                          : 'bg-red-100 text-red-800'
+                      }
+                    >
                       {stats.systemHealth}
                     </Badge>
                   </div>
@@ -120,58 +158,41 @@ export function AdminDashboard({ user, onLogout }) {
               </Card>
             </div>
 
+            {/* Quick Actions */}
             <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
-              <Card>
-                <CardHeader>
-                  <CardTitle>Recent Activity</CardTitle>
-                  <CardDescription>Latest system activities and alerts</CardDescription>
-                </CardHeader>
-                <CardContent className="space-y-4">
-                  <div className="flex items-start gap-3">
-                    <div className="w-2 h-2 bg-green-500 rounded-full mt-2"></div>
-                    <div className="flex-1">
-                      <p className="text-sm">Attendance processed successfully</p>
-                      <p className="text-xs text-muted-foreground">2 minutes ago - Class 10A</p>
-                    </div>
-                  </div>
-                  <div className="flex items-start gap-3">
-                    <div className="w-2 h-2 bg-blue-500 rounded-full mt-2"></div>
-                    <div className="flex-1">
-                      <p className="text-sm">New student added to database</p>
-                      <p className="text-xs text-muted-foreground">1 hour ago - John Doe (STU157)</p>
-                    </div>
-                  </div>
-                  <div className="flex items-start gap-3">
-                    <div className="w-2 h-2 bg-yellow-500 rounded-full mt-2"></div>
-                    <div className="flex-1">
-                      <p className="text-sm">Unrecognized face detected</p>
-                      <p className="text-xs text-muted-foreground">3 hours ago - Class 9B</p>
-                    </div>
-                  </div>
-                </CardContent>
-              </Card>
-
               <Card>
                 <CardHeader>
                   <CardTitle>Quick Actions</CardTitle>
                   <CardDescription>Common administrative tasks</CardDescription>
                 </CardHeader>
                 <CardContent className="space-y-3">
-                  <Button variant="outline" className="w-full justify-start">
-                    <UserPlus className="w-4 h-4 mr-2" />
-                    Add New Student
+                  <Button
+                    variant="outline"
+                    className="w-full justify-start"
+                    onClick={() => setActiveTab('students')} // ✅ Go to Students tab
+                  >
+                    <UserPlus className="w-4 h-4 mr-2" /> Add New Student
                   </Button>
-                  <Button variant="outline" className="w-full justify-start">
-                    <Download className="w-4 h-4 mr-2" />
-                    Export Today's Attendance
+                  <Button
+                    variant="outline"
+                    className="w-full justify-start"
+                    onClick={handleExportArchive}
+                  >
+                    <Download className="w-4 h-4 mr-2" /> Export Attendance Archive
                   </Button>
-                  <Button variant="outline" className="w-full justify-start">
-                    <Database className="w-4 h-4 mr-2" />
-                    Create Database Backup
+                  <Button
+                    variant="outline"
+                    className="w-full justify-start"
+                    onClick={handleBackupDatabase}
+                  >
+                    <Database className="w-4 h-4 mr-2" /> Create Database Backup
                   </Button>
-                  <Button variant="outline" className="w-full justify-start">
-                    <Eye className="w-4 h-4 mr-2" />
-                    View System Logs
+                  <Button
+                    variant="outline"
+                    className="w-full justify-start"
+                    onClick={() => setActiveTab('logs')} // ✅ Go to Logs tab
+                  >
+                    <Eye className="w-4 h-4 mr-2" /> View System Logs
                   </Button>
                 </CardContent>
               </Card>
@@ -199,57 +220,40 @@ export function AdminDashboard({ user, onLogout }) {
               <Card>
                 <CardHeader>
                   <CardTitle className="flex items-center gap-2">
-                    <Database className="w-5 h-5" />
-                    Database Backup
+                    <Database className="w-5 h-5" /> Database Backup
                   </CardTitle>
                   <CardDescription>
                     Create and manage MySQL database backups
                   </CardDescription>
                 </CardHeader>
                 <CardContent className="space-y-4">
-                  <div className="space-y-2">
-                    <p className="text-sm">Last backup: {stats.lastBackup}</p>
-                    <p className="text-sm text-muted-foreground">
-                      Regular backups help protect your attendance data
-                    </p>
-                  </div>
+                  <p className="text-sm">Last backup: {stats.lastBackup}</p>
                   <Button onClick={handleBackupDatabase} className="w-full">
-                    <Database className="w-4 h-4 mr-2" />
-                    Create Backup Now
+                    <Database className="w-4 h-4 mr-2" /> Create Backup Now
                   </Button>
                 </CardContent>
               </Card>
-
               <Card>
                 <CardHeader>
                   <CardTitle className="flex items-center gap-2">
-                    <FileText className="w-5 h-5" />
-                    Excel Archive
+                    <FileText className="w-5 h-5" /> Excel Archive
                   </CardTitle>
                   <CardDescription>
                     Export historical attendance data to Excel
                   </CardDescription>
                 </CardHeader>
-                <CardContent className="space-y-4">
-                  <div className="space-y-2">
-                    <p className="text-sm">Export all attendance records</p>
-                    <p className="text-sm text-muted-foreground">
-                      Includes student details and attendance history
-                    </p>
-                  </div>
+                <CardContent>
                   <Button onClick={handleExportArchive} variant="outline" className="w-full">
-                    <Download className="w-4 h-4 mr-2" />
-                    Export Archive
+                    <Download className="w-4 h-4 mr-2" /> Export Archive
                   </Button>
                 </CardContent>
               </Card>
             </div>
-
             <Alert>
               <AlertTriangle className="h-4 w-4" />
               <AlertDescription>
-                It's recommended to create backups regularly and store them in a secure location. 
-                Schedule automatic backups for better data protection.
+                It's recommended to create backups regularly and store them in a
+                secure location. Schedule automatic backups for better data protection.
               </AlertDescription>
             </Alert>
           </TabsContent>
